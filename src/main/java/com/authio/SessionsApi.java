@@ -31,6 +31,9 @@ public final class SessionsApi {
     try {
       return verifyOrThrow(accessToken);
     } catch (AuthioError e) {
+      if ("config_error".equals(e.getCode())) {
+        throw e;
+      }
       return null;
     }
   }

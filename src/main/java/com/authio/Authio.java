@@ -47,7 +47,8 @@ public final class Authio {
             options.authCoreUrl + JWKS_PATH,
             options.jwtIssuer,
             options.jwtAudience,
-            options.projectId);
+            options.projectId,
+            options.allowAnyProject);
     this.users = new UsersApi(transport);
     this.organizations = new OrganizationsApi(transport);
     this.memberships = new MembershipsApi(transport);

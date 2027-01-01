@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.authio.MockServer.Response;
 import java.nio.charset.StandardCharsets;
@@ -55,7 +56,7 @@ class JwtVerifierTest {
     String jwksDoc = jwks(kp, kid);
 
     try (MockServer s = new MockServer(MockServer.sequence(new Response(200, jwksDoc)))) {
-      Authio a = Authio.builder("sk_test").apiUrl(s.baseUrl()).authCoreUrl(s.baseUrl()).buildClient();
+      Authio a = Authio.builder("sk_test").apiUrl(s.baseUrl()).authCoreUrl(s.baseUrl()).allowAnyProject(true).buildClient();
       long exp = (System.currentTimeMillis() / 1000L) + 3600;
       String claims =
           "{\"sub\":\"user_1\",\"sid\":\"sess_1\",\"act_org\":\"org_1\",\"act_role\":\"admin\","
@@ -81,7 +82,7 @@ class JwtVerifierTest {
     KeyPair kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
     String kid = "key-1";
     try (MockServer s = new MockServer(MockServer.sequence(new Response(200, jwks(kp, kid))))) {
-      Authio a = Authio.builder("sk_test").apiUrl(s.baseUrl()).authCoreUrl(s.baseUrl()).buildClient();
+      Authio a = Authio.builder("sk_test").apiUrl(s.baseUrl()).authCoreUrl(s.baseUrl()).allowAnyProject(true).buildClient();
       long exp = (System.currentTimeMillis() / 1000L) + 3600;
       String token = signJwt(kp.getPrivate(), kid, defaultClaims(exp));
       String tampered = token.substring(0, token.length() - 4) + "AAAA";
@@ -94,7 +95,7 @@ class JwtVerifierTest {
     KeyPair kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
     String kid = "key-1";
     try (MockServer s = new MockServer(MockServer.sequence(new Response(200, jwks(kp, kid))))) {
-      Authio a = Authio.builder("sk_test").apiUrl(s.baseUrl()).authCoreUrl(s.baseUrl()).buildClient();
+      Authio a = Authio.builder("sk_test").apiUrl(s.baseUrl()).authCoreUrl(s.baseUrl()).allowAnyProject(true).buildClient();
       long exp = (System.currentTimeMillis() / 1000L) - 3600;
       String token = signJwt(kp.getPrivate(), kid, defaultClaims(exp));
       assertNull(a.sessions.verify(token));
@@ -113,6 +114,7 @@ class JwtVerifierTest {
           Authio.builder("sk_test")
               .apiUrl(s.baseUrl())
               .authCoreUrl(s.baseUrl())
+              .allowAnyProject(true)
               .jwtIssuer("https://api.authio.com")
               .jwtAudience("authio")
               .buildClient();
@@ -150,7 +152,7 @@ class JwtVerifierTest {
     KeyPair kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
     String kid = "key-1";
     try (MockServer s = new MockServer(MockServer.sequence(new Response(200, jwks(kp, kid))))) {
-      Authio a = Authio.builder("sk_test").apiUrl(s.baseUrl()).authCoreUrl(s.baseUrl()).buildClient();
+      Authio a = Authio.builder("sk_test").apiUrl(s.baseUrl()).authCoreUrl(s.baseUrl()).allowAnyProject(true).buildClient();
       long exp = (System.currentTimeMillis() / 1000L) + 3600;
       String noIssNoAud =
           signJwt(kp.getPrivate(), kid, "{\"sub\":\"u\",\"exp\":" + exp + "}");
@@ -163,7 +165,7 @@ class JwtVerifierTest {
     KeyPair kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
     String kid = "key-1";
     try (MockServer s = new MockServer(MockServer.sequence(new Response(200, jwks(kp, kid))))) {
-      Authio a = Authio.builder("sk_test").apiUrl(s.baseUrl()).authCoreUrl(s.baseUrl()).buildClient();
+      Authio a = Authio.builder("sk_test").apiUrl(s.baseUrl()).authCoreUrl(s.baseUrl()).allowAnyProject(true).buildClient();
       String noExp =
           signJwt(
               kp.getPrivate(),
@@ -233,6 +235,36 @@ class JwtVerifierTest {
               .buildClient();
       long exp = (System.currentTimeMillis() / 1000L) + 3600;
       assertNull(a.sessions.verify(signJwt(kp.getPrivate(), kid, defaultClaims(exp))));
+    }
+  }
+
+  @Test
+  void refusesToVerifyWhenNoProjectIsConfigured() throws Exception {
+    KeyPair kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+    String kid = "key-1";
+    try (MockServer s = new MockServer(MockServer.sequence(new Response(200, jwks(kp, kid))))) {
+      Authio a = Authio.builder("sk_test").apiUrl(s.baseUrl()).authCoreUrl(s.baseUrl()).buildClient();
+      long exp = (System.currentTimeMillis() / 1000L) + 3600;
+      String token = signJwt(kp.getPrivate(), kid, defaultClaims(exp));
+      AuthioError err = assertThrows(AuthioError.class, () -> a.sessions.verify(token));
+      assertEquals("config_error", err.getCode());
+      assertTrue(err.getMessage().contains("AUTHIO_PROJECT_ID"));
+    }
+  }
+
+  @Test
+  void allowAnyProjectIsAnExplicitOptOut() throws Exception {
+    KeyPair kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+    String kid = "key-1";
+    try (MockServer s = new MockServer(MockServer.sequence(new Response(200, jwks(kp, kid))))) {
+      Authio a =
+          Authio.builder("sk_test")
+              .apiUrl(s.baseUrl())
+              .authCoreUrl(s.baseUrl())
+              .allowAnyProject(true)
+              .buildClient();
+      long exp = (System.currentTimeMillis() / 1000L) + 3600;
+      assertNotNull(a.sessions.verify(signJwt(kp.getPrivate(), kid, defaultClaims(exp))));
     }
   }
 }

@@ -31,6 +31,7 @@ public final class AuthioOptions {
   final String jwtIssuer;
   final String jwtAudience;
   final String projectId;
+  final boolean allowAnyProject;
   final Duration requestTimeout;
   final Duration connectTimeout;
   final int maxRetries;
@@ -52,6 +53,7 @@ public final class AuthioOptions {
     // (self-serve, free) Authio project. Defaults from the env var the
     // docs already ask for.
     this.projectId = b.projectId != null ? b.projectId : trimToNull(System.getenv("AUTHIO_PROJECT_ID"));
+    this.allowAnyProject = b.allowAnyProject;
     this.requestTimeout = b.requestTimeout != null ? b.requestTimeout : Duration.ofSeconds(30);
     this.connectTimeout = b.connectTimeout != null ? b.connectTimeout : Duration.ofSeconds(10);
     this.maxRetries = b.maxRetries;
@@ -81,6 +83,7 @@ public final class AuthioOptions {
     private String jwtIssuer;
     private String jwtAudience;
     private String projectId;
+    private boolean allowAnyProject;
     private Duration requestTimeout;
     private Duration connectTimeout;
     private int maxRetries = 3;
@@ -111,11 +114,22 @@ public final class AuthioOptions {
     /** Required JWT audience for session verification. Not enforced when null. */
     /**
      * Your Authio project id ({@code proj_…}). Defaults to the
-     * {@code AUTHIO_PROJECT_ID} environment variable. Without it, a token
-     * minted in ANY Authio project verifies here, not just yours.
+     * {@code AUTHIO_PROJECT_ID} environment variable. Token verification
+     * throws {@code config_error} while it is unset, unless
+     * {@link #allowAnyProject(boolean)} is true.
      */
     public Builder projectId(String projectId) {
       this.projectId = projectId;
+      return this;
+    }
+
+    /**
+     * Opt out of the project check, with no project ID set. Defaults to false.
+     * Only for tooling that truly serves several Authio projects. An
+     * application that verifies its own users must set {@link #projectId}.
+     */
+    public Builder allowAnyProject(boolean allowAnyProject) {
+      this.allowAnyProject = allowAnyProject;
       return this;
     }
 
