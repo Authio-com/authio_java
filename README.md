@@ -81,10 +81,13 @@ Authio authio = Authio.builder("sk_live_...")
     .authCoreUrl("https://api.authio.com")   // token + JWKS origin (defaults to apiUrl)
     .jwtIssuer("https://api.authio.com")      // optional: enforce iss on verify
     .jwtAudience("authio")                     // optional: enforce aud on verify
+    .projectId("proj_...")                     // required to verify tokens (default: AUTHIO_PROJECT_ID)
     .requestTimeout(Duration.ofSeconds(30))
     .maxRetries(3)                             // retries 429/5xx with exp. backoff
     .buildClient();
 ```
+
+`sessions.verify` and `verifier().verify` need a project ID. Without one they throw `AuthioError` with code `config_error`, which names the builder method and environment variable to set. Only tooling that verifies tokens for several Authio projects on purpose should call `.allowAnyProject(true)`, which skips the project check.
 
 The `Authorization: Bearer <apiKey>` and `X-Authio-SDK: java/<version>` headers
 are sent on every management request. Requests automatically retry on `429`

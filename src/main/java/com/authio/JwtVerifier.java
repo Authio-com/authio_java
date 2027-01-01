@@ -24,7 +24,6 @@ import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Verifies Authio access-token JWTs against the remote JWKS.
@@ -40,13 +39,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class JwtVerifier {
   private static final Duration CACHE_TTL = Duration.ofMinutes(10);
   private static final Duration REFETCH_COOLDOWN = Duration.ofSeconds(30);
-  private static final System.Logger LOG = System.getLogger(JwtVerifier.class.getName());
-  private static final AtomicBoolean WARNED_NO_PROJECT = new AtomicBoolean(false);
 
   private final String jwksUrl;
   private final String issuer;
   private final String audience;
   private final String projectId;
+  private final boolean allowAnyProject;
   private final HttpClient http;
 
   private volatile JWKSet cached;
@@ -66,23 +64,45 @@ public final class JwtVerifier {
   }
 
   /**
-   * @param projectId tenant this verifier accepts tokens for; when null the
-   *     tenant check is skipped and a one-time warning is logged
+   * @param projectId tenant this verifier accepts tokens for. Required unless
+   *     {@code allowAnyProject} is true; verification throws {@code config_error}
+   *     while it is missing.
    */
   public JwtVerifier(String jwksUrl, String issuer, String audience, String projectId) {
+    this(jwksUrl, issuer, audience, projectId, false);
+  }
+
+  /**
+   * @param allowAnyProject skip the tenant check on purpose. Only for tooling
+   *     that verifies tokens for several Authio projects.
+   */
+  public JwtVerifier(
+      String jwksUrl, String issuer, String audience, String projectId, boolean allowAnyProject) {
     this.jwksUrl = jwksUrl;
     this.issuer = issuer;
     this.audience = audience;
     this.projectId = projectId;
+    this.allowAnyProject = allowAnyProject;
     this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
   }
 
   /**
    * Verify a token and return its claims. Throws {@link AuthioError} (code
    * {@code invalid_token}) on any failure: bad signature, expiry, unknown key,
-   * or issuer/audience mismatch.
+   * or issuer/audience mismatch. Throws code {@code config_error} when no
+   * project ID is configured.
    */
   public Map<String, Object> verify(String token) {
+    if ((projectId == null || projectId.isEmpty()) && !allowAnyProject) {
+      throw new AuthioError(
+          "config_error",
+          "authio: no projectId configured, so tokens cannot be checked against your tenant."
+              + " Set AuthioOptions.Builder#projectId or the AUTHIO_PROJECT_ID environment"
+              + " variable. Only tooling that verifies tokens for several projects on purpose"
+              + " should call Builder#allowAnyProject(true).",
+          0,
+          null);
+    }
     SignedJWT jwt;
     try {
       jwt = SignedJWT.parse(token);
@@ -158,18 +178,11 @@ public final class JwtVerifier {
    * can create {@code ceo@your-company.com} in their own project and present
    * the resulting token here.
    *
-   * <p>With no project configured this warns once and stays permissive, so
-   * upgrading the dependency cannot sign anyone out on its own.
+   * <p>{@link #verify} refuses to run without a project ID unless
+   * {@code allowAnyProject} was set, so this check is only skipped on purpose.
    */
   private void assertTenant(JWTClaimsSet claims) {
-    if (projectId == null || projectId.isEmpty()) {
-      if (WARNED_NO_PROJECT.compareAndSet(false, true)) {
-        LOG.log(
-            System.Logger.Level.WARNING,
-            "authio: no projectId configured, so tokens are not checked against your tenant."
-                + " Any Authio-issued token will verify here, including one minted in someone"
-                + " else's project. Set AUTHIO_PROJECT_ID or AuthioOptions.Builder#projectId.");
-      }
+    if (allowAnyProject && (projectId == null || projectId.isEmpty())) {
       return;
     }
     Object claimed = claims.getClaim("project_id");
